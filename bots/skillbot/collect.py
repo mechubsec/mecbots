@@ -23,15 +23,14 @@ from pathlib import Path, PurePosixPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 from hosts import ssh_command, wake_host  # noqa: E402
+from llm import chat, default_model  # noqa: E402
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 STATE = Path(os.environ.get("SKILLBOT_STATE", Path.home() / ".local/state/labbots/skillbot.json"))
 HOSTS = [host for host in os.environ.get("SKILLBOT_HOSTS", "hosta,hostb").split(",") if host]  # the host running this job is collected locally; the rest over SSH
 LOCAL_HOST = socket.gethostname().split(".")[0].lower()
 SSH_KEY = os.environ.get("SKILLBOT_SSH_KEY", "id_ed25519_skillbot")  # file in ~/.ssh; each remote host forces it to run its own ~/.local/lib/skillbot/collect.sh  # gitleaks:allow (a file name, not a secret)
-OLLAMA_URL = os.environ.get("LABBOTS_OLLAMA_URL", "http://127.0.0.1:11434")
-MODEL = os.environ.get("SKILLBOT_MODEL", "llama3.1:8b")
-NUM_CTX = 16384
+MODEL = os.environ.get("SKILLBOT_MODEL") or default_model()
 DIFF_CAP = 24000  # characters, about 8k tokens: leaves room for the prompt and the reply
 REPLY_CAP = 1200
 
@@ -395,12 +394,9 @@ def build_diff(new_files: dict[str, str], old_files: dict[str, str] | None) -> s
 
 def ask_model(diff: str) -> dict:
     """{reply} or {error}; the reply is stored as text only, never acted on."""
-    body = {"model": MODEL, "stream": False, "think": False, "options": {"num_ctx": NUM_CTX},
-            "messages": [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": f"<diff>\n{diff}\n</diff>"}]}
-    request = urllib.request.Request(f"{OLLAMA_URL}/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": f"<diff>\n{diff}\n</diff>"}]
     try:
-        with urllib.request.urlopen(request, timeout=900) as response:
-            reply = json.loads(response.read())["message"]["content"]
+        reply = chat(messages, model=MODEL, timeout=900)
     except Exception as exc:  # the model is optional: record and carry on
         return {"error": f"{MODEL} unavailable: {type(exc).__name__}"}
     return {"reply": re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", reply).strip()[:REPLY_CAP]}
@@ -427,7 +423,7 @@ def local_copy(name: str, harnesses: list[str], versions: set) -> tuple[str, dic
 
 def screen(name: str, entry: dict, new_files: dict[str, str], model_alive: list[bool], unscanned: dict | None = None) -> dict:
     """Flags + model reading for one outdated skill. model_alive[0] goes False after the first
-    connection failure so a down Ollama costs one timeout, not one per skill. unscanned = {files, bytes}
+    connection failure so a down model server costs one timeout, not one per skill. unscanned = {files, bytes}
     the archive read left out; it is carried to the report, which must not claim a full scan."""
     local_harnesses = [target["harness"] for target in entry["targets"] if is_local(target["host"])]
     versions = {target["installed"] for target in entry["targets"]}
