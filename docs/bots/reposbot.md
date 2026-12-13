@@ -8,9 +8,9 @@ says which skills still yield config the device accepts, the first error for eac
 since the previous night.
 
 - **Pattern:** collect at night, report in the morning; a model writes, code validates.
-- **Needs:** Ollama with a coding model; a Junos MCP server with `commit_check_config`; your own `srx-*`
+- **Needs:** an OpenAI-compatible model server; a Junos MCP server with `commit_check_config`; your own `srx-*`
   skills as `<skill>/SKILL.md`; edits to `TASKS` and `FACTS` in `bots/reposbot/tasks.py` to describe your device.
-- **Env vars:** `REPOSBOT_DEVICE`, `REPOSBOT_MCP`, `REPOSBOT_MODEL`, `REPOSBOT_SKILLS_DIR`, `LABBOTS_OLLAMA_URL`
+- **Env vars:** `REPOSBOT_DEVICE`, `REPOSBOT_MCP`, `REPOSBOT_MODEL`, `REPOSBOT_SKILLS_DIR`, `LABBOTS_BASE_URL`
   ([SETUP.md](../SETUP.md)).
 - **Schedule:** collect 00:30 (`reposbot.collect`, prints nothing), report 07:40; the report waits for the collect.
 
