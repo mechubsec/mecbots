@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.0
+
+Still alpha quality.
+
+- **Breaking:** model calls go to any OpenAI-compatible server (`{LABBOTS_BASE_URL}/chat/completions`) through one helper, `lib/llm.py`, instead of Ollama's native `/api/chat`. `LABBOTS_OLLAMA_URL` is gone: set `LABBOTS_BASE_URL` (default `http://127.0.0.1:11434/v1`, Ollama's OpenAI endpoint). Optional `LABBOTS_API_KEY`. Ollama-only `num_ctx` is no longer sent: set the context size on the server.
+- The default model is Qwen4-35B-A3B (`qwen4:35b-a3b`) for every bot; `REPOSBOT_MODEL` and `SKILLBOT_MODEL` fall back to `LABBOTS_MODEL`.
+- Removed the socbot `model.conf` drop-in that pinned a larger model; docs show how to add one.
+- Hermes Agent v1.0.3 or newer.
+- An "Install with your agent" prompt and `guides/agent-install.md`.
+
 ## 0.0.3
 
 Still alpha quality.

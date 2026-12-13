@@ -3,8 +3,8 @@
 ## Prerequisites
 
 - Linux with systemd user units, Python 3.11+, PyYAML (for bots that read the Hermes config via `lib/mcp.py`).
-- [Ollama](https://ollama.com) with a model pulled (set `LABBOTS_MODEL`).
-- [Hermes Agent](https://github.com/NousResearch/hermes-agent), `hermes` on PATH. It owns the Discord connection.
+- Any OpenAI-compatible server (Ollama, llama.cpp via llama-server or llama-swap, LM Studio, vLLM or Unsloth Studio), with a model loaded. Recommended: Qwen4-35B-A3B (Ollama `qwen4:35b-a3b`; or Unsloth's GGUF at Q6_K/Q8_0 under llama.cpp, which tool-calls better than Q4). About 40-60 GB depending on quant; ~3B active parameters, so 64 GB+ unified memory or 48 GB+ VRAM.
+- [Hermes Agent](https://github.com/NousResearch/hermes-agent) v1.0.3 or newer, `hermes` on PATH. It owns the Discord connection.
 - A Discord server you administer. Docker for canarybot only.
 
 ```sh
@@ -66,8 +66,9 @@ default. Set them in a drop-in or the unit's `Environment=`.
 
 | Variable | Default | Used by | Meaning |
 |---|---|---|---|
-| `LABBOTS_OLLAMA_URL` | `http://127.0.0.1:11434` | runner, reposbot, skillbot | Ollama endpoint |
-| `LABBOTS_MODEL` | `llama3.1:8b` | runner | advice model |
+| `LABBOTS_BASE_URL` | `http://127.0.0.1:11434/v1` | runner, reposbot, skillbot | OpenAI-compatible endpoint (`/chat/completions` is appended) |
+| `LABBOTS_MODEL` | `qwen4:35b-a3b` | runner, reposbot, skillbot | model for every bot |
+| `LABBOTS_API_KEY` | none | runner, reposbot, skillbot | sent as `Authorization: Bearer` only when set |
 | `LABBOTS_TARGET` | `discord:#general` | runner | where Hermes posts |
 | `LABBOTS_TIMEOUT` | `1800` | runner | seconds a `report.py` may run |
 | `LABBOTS_REPORTS` | `~/labbots-reports` | runner | where full reports are kept |
@@ -77,15 +78,26 @@ default. Set them in a drop-in or the unit's `Environment=`.
 | `SOCBOT_ESCALATIONS` | `~/.local/state/labbots/socbot-escalations.json` | socbot | the queue an agent reads |
 | `REPOSBOT_DEVICE` | `lab-vsrx` | reposbot | the one device name reposbot may address |
 | `REPOSBOT_MCP` | `junos` | reposbot | name of the Junos MCP server in the Hermes config |
-| `REPOSBOT_MODEL` | `qwen3-coder-next:latest` | reposbot | model that writes the config |
+| `REPOSBOT_MODEL` | `LABBOTS_MODEL` | reposbot | model that writes the config |
 | `REPOSBOT_SKILLS_DIR` | `~/.hermes/skills/devops` | reposbot | where `<skill>/SKILL.md` lives |
 | `SKILLBOT_HOSTS` | `hosta,hostb` | skillbot | hosts to inventory; the one running the job is read locally, the rest over SSH |
 | `SKILLBOT_SSH_KEY` | `id_ed25519_skillbot` | skillbot | file in `~/.ssh` whose forced command runs `collect.sh` |
-| `SKILLBOT_MODEL` | `llama3.1:8b` | skillbot | model that reads each diff |
+| `SKILLBOT_MODEL` | `LABBOTS_MODEL` | skillbot | model that reads each diff |
 | `SKILLBOT_STATE` | `~/.local/state/labbots/skillbot.json` | skillbot | state file |
 | `SKILLBOT_WAKE_MACS` | empty | skillbot | `name=MAC,...` for hosts that sleep; empty wakes nothing |
 | `SKILLBOT_WAKE_BROADCAST` | `255.255.255.255` | skillbot | broadcast address for the wake packet |
 | `SKILLBOT_PUBKEY`, `SKILLBOT_FROM` | none, `198.51.100.10` | `setup.sh` | the collector's public key, and its address as remote hosts see it |
+
+### A different model for one bot
+
+A bot that needs a bigger model gets a drop-in, e.g. `~/.config/systemd/user/labbot@socbot.service.d/model.conf`:
+
+```ini
+[Service]
+Environment=LABBOTS_MODEL=your-bigger-model
+```
+
+Then `systemctl --user daemon-reload`. reposbot and skillbot also read `REPOSBOT_MODEL` / `SKILLBOT_MODEL`.
 
 ## MCP servers
 

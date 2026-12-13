@@ -6,10 +6,10 @@ Which AI-agent skills (Claude, Codex, Hermes) are installed on your hosts, again
 public repos they come from, with every newer version screened before anyone installs it.
 
 - **Pattern:** inventory versus upstream. `collect.py` runs at night, `report.py` in the morning.
-- **Needs:** Ollama; GitHub reachable without a token (1-3 calls per source); for remote hosts, SSH and the
+- **Needs:** an OpenAI-compatible model server; GitHub reachable without a token (1-3 calls per source); for remote hosts, SSH and the
   forced-command key below. No MCP server.
 - **Env vars:** `SKILLBOT_HOSTS`, `SKILLBOT_SSH_KEY`, `SKILLBOT_MODEL`, `SKILLBOT_STATE`, `SKILLBOT_WAKE_MACS`,
-  `SKILLBOT_WAKE_BROADCAST`, `SKILLBOT_PUBKEY`, `SKILLBOT_FROM`, `LABBOTS_OLLAMA_URL` ([SETUP.md](../SETUP.md)).
+  `SKILLBOT_WAKE_BROADCAST`, `SKILLBOT_PUBKEY`, `SKILLBOT_FROM`, `LABBOTS_BASE_URL` ([SETUP.md](../SETUP.md)).
 - **Schedule:** collect 01:30, report 07:35; the report waits for the collect (drop-in).
 
 ## Setup

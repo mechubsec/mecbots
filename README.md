@@ -31,7 +31,9 @@ the full report never leaves your machine. A self-hosted push option ([ntfy](htt
 
 ## Install
 
-Needs Linux with systemd, Python 3.11+, PyYAML, [Ollama](https://ollama.com), [Hermes Agent](https://github.com/NousResearch/hermes-agent) and a Discord server you administer.
+Needs Linux with systemd, Python 3.11+, PyYAML, any OpenAI-compatible server (Ollama, llama.cpp via llama-server or llama-swap, LM Studio, vLLM or Unsloth Studio), [Hermes Agent](https://github.com/NousResearch/hermes-agent) v1.0.3 or newer and a Discord server you administer.
+
+Recommended model: Qwen4-35B-A3B (Ollama `qwen4:35b-a3b`, the default). About 40-60 GB depending on quant; only ~3B parameters are active, so 64 GB+ unified memory or 48 GB+ VRAM is enough. Under llama.cpp, Unsloth's GGUF at Q6_K or Q8_0 tool-calls better than the Q4 default.
 
 ```sh
 git clone https://github.com/mechubsec/mecbots ~/mecbots && cd ~/mecbots
@@ -39,6 +41,16 @@ mkdir -p ~/.config/systemd/user && cp systemd/labbot@.service systemd/labbot-hel
 ```
 
 Then give hellobot its Discord identity: [docs/SETUP.md](docs/SETUP.md).
+
+### Install with your agent
+
+Paste this into Claude Code, Codex or Hermes:
+
+```text
+Install mecbots from https://github.com/mechubsec/mecbots by following guides/agent-install.md in its latest release tag. Review the files before installing, ask me which bots to run, which model server to use and where to post, and show me every command before you run it. Never ask me to paste a token into chat.
+```
+
+The agent follows [Agent-guided install](./guides/agent-install.md). You create the Discord apps and put any token in `~/.hermes/.env` yourself.
 
 ## Use
 
