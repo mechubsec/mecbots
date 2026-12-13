@@ -13,11 +13,11 @@ import os
 import re
 import sys
 import time
-import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from llm import chat, default_model  # noqa: E402
 from mcp import mcp_call_tools  # noqa: E402
 from tasks import FACTS, TASKS  # noqa: E402
 
@@ -26,8 +26,7 @@ MCP_SERVER = os.environ.get("REPOSBOT_MCP", "junos")  # Junos MCP server name in
 ALLOWED_TOOLS = {"commit_check_config"}  # a check discards its own candidate
 SKILLS_DIR = Path(os.environ.get("REPOSBOT_SKILLS_DIR", Path.home() / ".hermes/skills/devops"))  # <skill>/SKILL.md per task
 STATE = Path.home() / ".local/state/labbots/reposbot.json"
-OLLAMA_URL = os.environ.get("LABBOTS_OLLAMA_URL", "http://127.0.0.1:11434")
-MODEL = os.environ.get("REPOSBOT_MODEL", "qwen3-coder-next:latest")
+MODEL = os.environ.get("REPOSBOT_MODEL") or default_model()
 MAX_LINE_CHECKS = 60  # extra single-line checks when a whole config fails with a bare syntax error
 SET_LINE = re.compile(r'^set [\w ./:\-"*,\[\]@]+$')
 # a commit check does not apply these, but the blast radius stays zero anyway
@@ -70,12 +69,9 @@ def first_error(message: str) -> str:
 
 def ask_model(skill_text: str, task: str) -> str:
     """The local model's reply to one skill + task."""
-    body = {"model": MODEL, "stream": False, "think": False, "options": {"temperature": 0, "num_ctx": 32768},
-            "messages": [{"role": "system", "content": SYSTEM_PROMPT.format(skill=skill_text)},
-                         {"role": "user", "content": f"{FACTS}\n\nTask: {task}"}]}
-    request = urllib.request.Request(f"{OLLAMA_URL}/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=1500) as response:
-        return json.loads(response.read())["message"]["content"]
+    messages = [{"role": "system", "content": SYSTEM_PROMPT.format(skill=skill_text)},
+                {"role": "user", "content": f"{FACTS}\n\nTask: {task}"}]
+    return chat(messages, model=MODEL, timeout=1500, temperature=0)
 
 
 def commit_check(lines: list[str]) -> tuple[str, str]:
