@@ -1,6 +1,7 @@
 """Checks for reposbot's output filtering, device guard and nightly diff. Run: python3 -m pytest tests"""
 
 import importlib.util
+import subprocess
 import sys
 from pathlib import Path
 
@@ -18,6 +19,7 @@ def load(name: str, path: Path):
     return module
 
 
+skills_src = load("skills_src", REPO / "bots" / "reposbot" / "skills_src.py")
 collect = load("reposbot_collect", REPO / "bots" / "reposbot" / "collect.py")
 report = load("reposbot_report", REPO / "bots" / "reposbot" / "report.py")
 
@@ -116,3 +118,107 @@ def test_partial_run_is_flagged_and_unexecuted_tasks_are_not_no_task():
     assert "⚠️ collect did not finish (1 of 2 tasks)" in text and "No task: srx-mnha" in text
     assert "srx-ips" not in text
     assert "did not finish" not in report.build_report({"run": {**run, "complete": True}}, now, [])
+
+
+def git(directory: Path, *args: str) -> None:
+    """Run git in a test repository."""
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.net", "-C", str(directory), *args],
+                   check=True, capture_output=True)
+
+
+@pytest.fixture
+def origin(tmp_path):
+    """A local 'remote' with one skill, as a file:// URL."""
+    path = tmp_path / "origin"
+    (path / "skills" / "srx-nat").mkdir(parents=True)
+    (path / "skills" / "srx-nat" / "SKILL.md").write_text("v1")
+    subprocess.run(["git", "init", "-q", "-b", "main", str(path)], check=True)
+    git(path, "add", "-A")
+    git(path, "commit", "-qm", "one")
+    return path
+
+
+def test_sync_clones_then_follows_origin_and_cleans_only_inside(origin, tmp_path):
+    clone = tmp_path / "cache" / "clone"
+    outside = tmp_path / "cache" / "keep.txt"
+    outside.parent.mkdir()
+    outside.write_text("mine")
+    commit, stale = skills_src.sync_clone(origin.as_uri(), clone)
+    assert not stale and (clone / "skills/srx-nat/SKILL.md").read_text() == "v1"
+    (origin / "skills/srx-nat/SKILL.md").write_text("v2")
+    git(origin, "commit", "-qam", "two")
+    (clone / "skills/srx-nat/SKILL.md").write_text("tampered")
+    (clone / "junk.txt").write_text("x")
+    new_commit, stale = skills_src.sync_clone(origin.as_uri(), clone)
+    assert new_commit != commit and not stale
+    assert (clone / "skills/srx-nat/SKILL.md").read_text() == "v2" and not (clone / "junk.txt").exists()
+    assert outside.read_text() == "mine"
+
+
+def test_sync_uses_existing_clone_when_fetch_fails_and_marks_stale(origin, tmp_path):
+    clone = tmp_path / "clone"
+    commit, _ = skills_src.sync_clone(origin.as_uri(), clone)
+    (clone / "junk.txt").write_text("x")
+    subprocess.run(["mv", str(origin), str(tmp_path / "gone")], check=True)
+    assert skills_src.sync_clone(origin.as_uri(), clone) == (commit, True)
+    assert not (clone / "junk.txt").exists()
+    with pytest.raises(skills_src.SkillsRepoError):  # no clone and no origin: nothing to use
+        skills_src.sync_clone(origin.as_uri(), tmp_path / "other")
+
+
+def test_sync_refuses_wrong_url_non_clone_and_option_like_url(origin, tmp_path):
+    clone = tmp_path / "clone"
+    skills_src.sync_clone(origin.as_uri(), clone)
+    with pytest.raises(skills_src.SkillsRepoError, match="not a clone of"):
+        skills_src.sync_clone(origin.as_uri() + "2", clone)
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    (plain / "mine.txt").write_text("keep")
+    with pytest.raises(skills_src.SkillsRepoError, match="not a git clone"):
+        skills_src.sync_clone(origin.as_uri(), plain)
+    assert (plain / "mine.txt").read_text() == "keep"
+    subdir = clone / "skills"  # inside a repo but not its top level
+    with pytest.raises(skills_src.SkillsRepoError, match="not a git clone"):
+        skills_src.sync_clone(origin.as_uri(), subdir)
+    for bad in ("--upload-pack=x", "-x", ""):
+        with pytest.raises(skills_src.SkillsRepoError, match="usable git URL"):
+            skills_src.sync_clone(bad, tmp_path / "never")
+    assert not (tmp_path / "never").exists()
+
+
+def test_skills_root_follows_configuration(monkeypatch, tmp_path):
+    monkeypatch.setattr(skills_src, "REPO_URL", "")
+    monkeypatch.setattr(skills_src, "SKILLS_DIR", tmp_path / "dir")
+    assert skills_src.skills_root() == tmp_path / "dir"
+    monkeypatch.setattr(skills_src, "REPO_URL", "https://example.net/skills.git")
+    assert skills_src.skills_root() == skills_src.CLONE_DIR / "skills"
+
+
+def test_prepare_skills_modes(monkeypatch, tmp_path):
+    monkeypatch.setattr(skills_src, "REPO_URL", "")
+    monkeypatch.setattr(skills_src, "SKILLS_DIR", tmp_path)
+    assert collect.prepare_skills() == (tmp_path, None, False, None)
+    monkeypatch.setattr(skills_src, "REPO_URL", "https://example.net/s.git")
+    monkeypatch.setattr(skills_src, "sync_clone", lambda url: ("abc123456789", True))
+    assert collect.prepare_skills() == (skills_src.skills_root(), "abc123456789", True, None)
+
+    def broken(url):
+        raise skills_src.SkillsRepoError("git fetch failed (exit 128)")
+
+    monkeypatch.setattr(skills_src, "sync_clone", broken)
+    root, commit, stale, problem = collect.prepare_skills()
+    assert root is None and "git fetch failed" in problem
+    task_result = collect.run_task("srx-nat", "t", root, problem)
+    assert task_result["status"] == "error" and "skills repo unavailable" in task_result["error"]
+
+
+def test_run_task_missing_skill_file_is_an_error_not_a_crash(tmp_path):
+    assert collect.run_task("srx-nat", "t", tmp_path)["status"] == "error"
+
+
+def test_report_shows_skills_commit_and_stale():
+    now = 1_800_000_000.0
+    run = {"at": now, "complete": True, "planned": ["srx-nat"], "results": {"srx-nat": result("pass")}, "skills_commit": "abc123456789"}
+    assert "skills abc123456789," in report.build_report({"run": run}, now, [])
+    assert "(stale: fetch failed)" in report.build_report({"run": {**run, "skills_stale": True}}, now, [])
+    assert "skills " not in report.build_report({"run": {**run, "skills_commit": None}}, now, [])

@@ -19,12 +19,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from llm import chat, default_model  # noqa: E402
 from mcp import mcp_call_tools  # noqa: E402
+import skills_src  # noqa: E402
 from tasks import FACTS, TASKS  # noqa: E402
 
 DEVICE = os.environ.get("REPOSBOT_DEVICE", "lab-vsrx")  # the one device name in the Junos MCP inventory reposbot may address
 MCP_SERVER = os.environ.get("REPOSBOT_MCP", "junos")  # Junos MCP server name in the Hermes config
 ALLOWED_TOOLS = {"commit_check_config"}  # a check discards its own candidate
-SKILLS_DIR = Path(os.environ.get("REPOSBOT_SKILLS_DIR", Path.home() / ".hermes/skills/devops"))  # <skill>/SKILL.md per task
 STATE = Path.home() / ".local/state/labbots/reposbot.json"
 MODEL = os.environ.get("REPOSBOT_MODEL") or default_model()
 MAX_LINE_CHECKS = 60  # extra single-line checks when a whole config fails with a bare syntax error
@@ -105,12 +105,27 @@ def lone_line_is_syntax_error(line: str) -> bool:
     return status == "fail" and error.startswith("syntax error")
 
 
-def run_task(skill: str, task: str) -> dict:
+def prepare_skills() -> tuple[Path | None, str | None, bool, str | None]:
+    """(skills root, commit, stale, problem). With REPOSBOT_SKILLS_REPO the root is a fresh clone of it; if it cannot
+    be had, root is None and problem says why (every task is then an infrastructure error)."""
+    if not skills_src.REPO_URL:
+        return skills_src.skills_root(), None, False, None
+    try:
+        commit, stale = skills_src.sync_clone(skills_src.REPO_URL)
+    except skills_src.SkillsRepoError as exc:
+        return None, None, False, f"skills repo unavailable: {exc}"
+    return skills_src.skills_root(), commit, stale, None
+
+
+def run_task(skill: str, task: str, root: Path | None, problem: str | None = None) -> dict:
     """One task's recorded result."""
     started = time.time()
-    skill_text = (SKILLS_DIR / skill / "SKILL.md").read_text()
-    result = {"skill_hash": hashlib.sha256(skill_text.encode()).hexdigest()[:12], "model": MODEL, "lines": 0}
+    result = {"skill_hash": "", "model": MODEL, "lines": 0}
     try:
+        if root is None:
+            raise RuntimeError(problem)
+        skill_text = (root / skill / "SKILL.md").read_text()
+        result["skill_hash"] = hashlib.sha256(skill_text.encode()).hexdigest()[:12]
         lines, rejected = extract_set_lines(ask_model(skill_text, task))
         result["lines"] = len(lines)
         if rejected:
@@ -140,9 +155,11 @@ def main() -> int:
         # a second run on the same day replaces today's, so yesterday stays yesterday's
         if state.get("run") and state["run"]["day"] != today:
             state["previous"] = state["run"]
-        run = {"at": time.time(), "day": today, "results": {}, "planned": list(TASKS), "complete": False}
+        root, commit, stale, problem = prepare_skills()
+        run = {"at": time.time(), "day": today, "results": {}, "planned": list(TASKS), "complete": False,
+               "skills_commit": commit, "skills_stale": stale}
         for skill, task in TASKS.items():
-            run["results"][skill] = run_task(skill, task)
+            run["results"][skill] = run_task(skill, task, root, problem)
             state["run"] = run
             STATE.write_text(json.dumps(state, indent=1))
         run["complete"] = True  # only a finished loop; a killed collect leaves a run the report calls partial

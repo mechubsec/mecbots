@@ -2,14 +2,15 @@
 passed `commit check` on the lab vSRX, the first error for failures, what changed since the previous night, and skills with no task."""
 
 import json
-import os
 import sys
 import time
 from datetime import datetime
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import skills_src  # noqa: E402
+
 STATE = Path.home() / ".local/state/labbots/reposbot.json"
-SKILLS_DIR = Path(os.environ.get("REPOSBOT_SKILLS_DIR", Path.home() / ".hermes/skills/devops"))
 STALE_SECONDS = 20 * 3600
 ICONS = {"pass": "🟢", "fail": "🔴", "error": "❓"}
 
@@ -32,7 +33,8 @@ def build_report(state: dict, now: float, all_skills: list[str]) -> str:
     previous = state.get("previous", {}).get("results", {})
     counts = {status: sum(1 for result in results.values() if result["status"] == status) for status in ICONS}
     models = sorted({result["model"] for result in results.values()})
-    lines = [f"**reposbot** ({datetime.fromtimestamp(run['at']):%d %b %H:%M}, {', '.join(models)}, commit check)",
+    source = f", skills {run['skills_commit']}{' (stale: fetch failed)' if run.get('skills_stale') else ''}" if run.get("skills_commit") else ""
+    lines = [f"**reposbot** ({datetime.fromtimestamp(run['at']):%d %b %H:%M}, {', '.join(models)}{source}, commit check)",
              f"🟢 {counts['pass']} pass · 🔴 {counts['fail']} fail · ❓ {counts['error']} could not run"]
     planned = run.get("planned", list(results))
     if not run.get("complete"):
@@ -61,7 +63,7 @@ def build_report(state: dict, now: float, all_skills: list[str]) -> str:
 def main() -> int:
     """Print the report between the markers run_bot.py expects."""
     state = json.loads(STATE.read_text()) if STATE.exists() else {}
-    all_skills = sorted(path.parent.name for path in SKILLS_DIR.glob("srx-*/SKILL.md"))
+    all_skills = sorted(path.parent.name for path in skills_src.skills_root().glob("srx-*/SKILL.md"))
     print("REPORT START")
     print(build_report(state, time.time(), all_skills))
     print("REPORT END")
