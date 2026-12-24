@@ -31,6 +31,21 @@ MAX_LINE_CHECKS = 60  # extra single-line checks when a whole config fails with 
 SET_LINE = re.compile(r'^set [\w ./:\-"*,\[\]@]+$')
 # a commit check does not apply these, but the blast radius stays zero anyway
 REFUSED_PREFIXES = ("set system login", "set system root-authentication", "set system services", "delete", "deactivate")
+# The MCP server's API-catalog pre-check refuses a line before the device sees it; that is a verdict on the line, not a failed check
+CATALOG_REFUSAL = re.compile(r"configuration paths not in the .+ API catalog: ")
+BACKTICKED_LINE = re.compile(r"`(set [^`]+)`")
+SYNTAX_LINE = re.compile(r"syntax error at: (set .+)")
+# Lines that are valid Junos CLI although some rust-junosmcp versions refuse them (they compare against YANG node names).
+# Anchored whole-line shapes; a line with anything extra is not on the list.
+KNOWN_VALID_SHAPES = [
+    re.compile(r"set routing-instances \S+ route-distinguisher \S+"),
+    re.compile(r"set routing-options autonomous-system \d+(\.\d+)?"),
+    re.compile(r"set security nat destination rule-set \S+ rule \S+ match destination-address \S+"),
+    re.compile(r"set security nat source rule-set \S+ rule \S+ then source-nat pool \S+"),
+]
+# Device messages that blame the lab or the task text, not the skill or the model
+TASK_PATTERNS = [re.compile(r"Please install the Signature Database", re.I)]
+CLASS_PRIORITY = ("validator", "task", "skill", "model")  # one class per task: the first that any failed attempt earns
 SYSTEM_PROMPT = ("You write Juniper Junos configuration. Follow the skill below. Reply with ONLY Junos `set` commands, one per line: "
                  "no prose, no comments, no code fences, no delete or deactivate.\n\n<skill>\n{skill}\n</skill>")
 
@@ -64,7 +79,55 @@ def first_error(message: str) -> str:
     """The first meaningful line of a commit-check error, without the netconf wrapper."""
     message = re.sub(r"^.*?\[OperationFailed\]", "", message, flags=re.S) if "[OperationFailed]" in message else message
     lines = [line.strip() for line in message.splitlines() if line.strip()]
-    return (lines[0] if lines else "unknown error")[:200]
+    return (lines[0] if lines else "unknown error")[:300]
+
+
+def line_shape(line: str) -> list[tuple[str, bool]]:
+    """(token, is_keyword) per token. A keyword is a plain lowercase word; anything with a digit, capital, address
+    punctuation or placeholder brackets is a value and matches any value."""
+    return [(token, re.fullmatch(r"[a-z][a-z-]*", token) is not None) for token in line.split()]
+
+
+def shape_in_skill(refused: str, skill_text: str) -> bool:
+    """True when some `set` line of the skill starts with the refused line's keywords, values wildcarded.
+    Conservative: a name that looks like a keyword (`web-pool`) must match the skill literally, so such lines
+    classify as model rather than skill. The skill line must be at least as long as the refused one."""
+    wanted = line_shape(refused)
+    for raw in skill_text.splitlines():
+        candidate = line_shape(raw.strip().strip("`"))
+        if candidate[:1] != [("set", True)] or len(candidate) < len(wanted):
+            continue
+        if all(want == have or not want[1] or not have[1] for want, have in zip(wanted, candidate)):
+            return True
+    return False
+
+
+def refused_lines(error: str) -> list[str]:
+    """The set lines an error blames: backticked by the catalog pre-check, or named by a narrowed syntax error."""
+    return [" ".join(line.split()) for line in BACKTICKED_LINE.findall(error)] + SYNTAX_LINE.findall(error)
+
+
+def classify_failure(status: str, error: str, skill_text: str, baseline_status: str | None) -> str:
+    """The one class of a failed attempt: infrastructure (no verdict), validator (the MCP pre-check refused known-valid
+    CLI), task (lab or task text), skill (the refused line's shape is in SKILL.md, or the baseline passed without the
+    skill) or model (everything else, including output that is not set lines)."""
+    if status == "error":
+        return "infrastructure"
+    refused = refused_lines(error)
+    if CATALOG_REFUSAL.search(error) and refused and all(any(shape.fullmatch(line) for shape in KNOWN_VALID_SHAPES) for line in refused):
+        return "validator"
+    if any(pattern.search(error) for pattern in TASK_PATTERNS):
+        return "task"
+    if baseline_status == "pass" or any(shape_in_skill(line, skill_text) for line in refused):
+        return "skill"
+    return "model"
+
+
+def classify_task(tries: list[dict], skill_text: str, baseline_status: str | None) -> tuple[str, dict]:
+    """(class, the attempt that earned it) for a task whose attempts did not pass: the most actionable class among the failed ones."""
+    failed = [(classify_failure(attempt["status"], attempt["error"], skill_text, baseline_status), attempt)
+              for attempt in tries if attempt["status"] == "fail"]
+    return min(failed, key=lambda pair: CLASS_PRIORITY.index(pair[0]))
 
 
 def ask_model(skill_text: str, task: str) -> str:
@@ -83,13 +146,15 @@ def commit_check(lines: list[str]) -> tuple[str, str]:
         reply = mcp_call_tools(MCP_SERVER, [("commit_check_config", arguments)])[0]
     except RuntimeError as exc:
         # the server relays Junos' refusal as a tool error: "netconf error: RPC error: server error: [OperationFailed] ..."
-        return ("fail" if "[OperationFailed]" in str(exc) else "error"), first_error(str(exc).removeprefix("commit_check_config: "))
+        refused = "[OperationFailed]" in str(exc) or CATALOG_REFUSAL.search(str(exc))
+        return ("fail" if refused else "error"), first_error(str(exc).removeprefix("commit_check_config: "))
     except Exception as exc:
         return "error", f"{type(exc).__name__}: {str(exc)[:150]}"
     if reply.get("success"):
         return "pass", ""
     # outcome "check_failed" = the server reached no verdict: neither a rejection nor a pass
-    return ("error" if reply.get("outcome") == "check_failed" else "fail"), first_error(str(reply.get("error", "")))
+    error = str(reply.get("error", ""))
+    return ("error" if reply.get("outcome") == "check_failed" and not CATALOG_REFUSAL.search(error) else "fail"), first_error(error)
 
 
 def find_syntax_error_line(lines: list[str], is_syntax_failure, limit: int = MAX_LINE_CHECKS) -> str | None:

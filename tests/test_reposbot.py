@@ -222,3 +222,57 @@ def test_report_shows_skills_commit_and_stale():
     assert "skills abc123456789," in report.build_report({"run": run}, now, [])
     assert "(stale: fetch failed)" in report.build_report({"run": {**run, "skills_stale": True}}, now, [])
     assert "skills " not in report.build_report({"run": {**run, "skills_commit": None}}, now, [])
+
+
+CATALOG = "validation error: configuration paths not in the junos-es 26.2 API catalog: `{line}` (nearest: routing-instances <name> instance-type)"
+
+
+def test_catalog_refusal_is_a_verdict_not_an_error(monkeypatch):
+    line = "set routing-instances CUST-A route-distinguisher 65000:100"
+    monkeypatch.setattr(collect, "mcp_call_tools", lambda server, calls: [{"success": False, "outcome": "check_failed", "error": CATALOG.format(line=line)}])
+    assert collect.commit_check(["set a b"])[0] == "fail"
+
+    def refused(server, calls):
+        raise RuntimeError("commit_check_config: " + CATALOG.format(line=line))
+
+    monkeypatch.setattr(collect, "mcp_call_tools", refused)
+    status, error = collect.commit_check(["set a b"])
+    assert status == "fail" and f"`{line}`" in error
+
+
+@pytest.mark.parametrize("line", ["set routing-instances CUST-A route-distinguisher 65000:100", "set routing-options autonomous-system 65000",
+                                  "set security nat destination rule-set rs rule r1 match destination-address 192.0.2.10/32",
+                                  "set security nat source rule-set rs rule r1 then source-nat pool p1"])
+def test_known_valid_catalog_refusal_is_validator(line):
+    assert collect.classify_failure("fail", CATALOG.format(line=line), "", None) == "validator"
+
+
+def test_catalog_refusal_of_unknown_line_is_not_validator():
+    error = CATALOG.format(line="set security nat source rule-set rs rule r1 then source-nat pool p1`, `set foo bar")
+    assert collect.classify_failure("fail", error, "", None) == "model"  # one refused line is not known-valid
+    error = CATALOG.format(line="set routing-instances X route-distinguisher 65000:100 extra")  # anchored: no prefix match
+    assert collect.classify_failure("fail", error, "", None) == "model"
+
+
+def test_classification_order_and_classes():
+    skill = "Use:\n  set security nat source pool <name> address <prefix>\n```\nset interfaces ge-0/0/0 unit 0 family inet address 192.0.2.1/24\n```\n"
+    classify = collect.classify_failure
+    assert classify("error", "ssh timed out", skill, None) == "infrastructure"
+    assert classify("fail", "[OperationFailed] Please install the Signature Database first", skill, None) == "task"
+    assert classify("fail", "syntax error at: set security nat source pool p1 address 192.0.2.5/32", skill, None) == "skill"
+    assert classify("fail", "syntax error at: set security nat source pool p1 addres 192.0.2.5/32", skill, None) == "model"  # keyword differs
+    assert classify("fail", "syntax error at: set security nat source pool p1 address", skill, None) == "skill"
+    assert classify("fail", "syntax error at: set security zones security-zone z", skill, None) == "model"
+    assert classify("fail", "Missing mandatory statement: 'then'", skill, "pass") == "skill"  # baseline did better without it
+    assert classify("fail", "Missing mandatory statement: 'then'", skill, "fail") == "model"
+    assert classify("fail", "rejected output: bad characters: set a $(x)", skill, None) == "model"
+    assert classify("fail", "model returned no set commands", skill, None) == "model"
+    # a keyword-looking value in the model's line cannot match a skill placeholder by accident
+    assert classify("fail", "syntax error at: set security nat source pool p1 address 192.0.2.5/32", "set security nat source pool address", None) == "model"
+
+
+def test_classify_task_prefers_the_actionable_class():
+    tries = [{"status": "fail", "error": "Missing mandatory statement"}, {"status": "error", "error": "down"},
+             {"status": "fail", "error": "syntax error at: set a 1"}]
+    assert collect.classify_task(tries, "set a <n>", None) == ("skill", tries[2])
+    assert collect.classify_task(tries[:1], "set a <n>", None) == ("model", tries[0])
