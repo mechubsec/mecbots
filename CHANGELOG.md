@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.1
+
+Still alpha quality.
+
+- reposbot: `REPOSBOT_SKILLS_REPO` (a git URL) makes it test the skills repository's default branch from a shallow clone instead of whatever copy is installed; the commit is recorded and shown, and a failed fetch is reported as `stale`. Unset, nothing changes.
+- reposbot: three attempts per task (`REPOSBOT_ATTEMPTS`, temperature 0.2) plus a baseline without the skill; a task passes on a strict majority (`srx-nat 2/3`). Checks that could not run no longer count as failed attempts.
+- reposbot: every failure has a class (`skill`, `validator`, `task`, `model`, `infrastructure`); the report leads with the skill failures. A catalog refusal from the MCP server is a failure, not "could not run".
+- reposbot state: new optional keys (`failure_class`, `passes`, `verdicts`, `attempts`, `baseline`, `skills_commit`, `skills_stale`); old state files still produce a report.
+
 ## 0.1.0
 
 Still alpha quality.
