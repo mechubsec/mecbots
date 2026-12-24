@@ -215,7 +215,8 @@ def test_prepare_skills_modes(monkeypatch, tmp_path):
 def test_unusable_cache_directory_is_a_problem_not_a_crash(monkeypatch, tmp_path):
     (tmp_path / "file").write_text("not a directory")
     monkeypatch.setattr(collect.skills_src, "REPO_URL", "https://example.net/skills.git")
-    monkeypatch.setattr(collect.skills_src, "sync_clone", lambda url: skills_src.sync_clone(url, tmp_path / "file" / "clone"))
+    real_sync = skills_src.sync_clone
+    monkeypatch.setattr(collect.skills_src, "sync_clone", lambda url: real_sync(url, tmp_path / "file" / "clone"))
     root, _, _, problem = collect.prepare_skills()
     assert root is None and problem.startswith("skills repo unavailable")
 
