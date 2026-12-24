@@ -192,7 +192,7 @@ def prepare_skills() -> tuple[Path | None, str | None, bool, str | None]:
         return skills_src.skills_root(), None, False, None
     try:
         commit, stale = skills_src.sync_clone(skills_src.REPO_URL)
-    except skills_src.SkillsRepoError as exc:
+    except (skills_src.SkillsRepoError, OSError) as exc:  # OSError: the cache directory cannot be created or read
         return None, None, False, f"skills repo unavailable: {exc}"
     return skills_src.skills_root(), commit, stale, None
 
