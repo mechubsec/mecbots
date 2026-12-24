@@ -71,7 +71,7 @@ def build_report(state: dict, now: float, all_skills: list[str]) -> str:
         if failed:
             lines.append(f"**{failure_class} ({len(failed)})**")
         for skill, result in failed:
-            lines.append(f"{ICONS[result['status']]} {skill}{score(result)}: {escape(result['error'])}{baseline_note(result)}")
+            lines.append(f"{ICONS[result['status']]} {skill}{score(result)}: {escape(result['error'][:300])}{baseline_note(result)}")
     failing, passing = changes(results, previous)
     if not previous:
         lines.append("📚 first night: no earlier results to compare")

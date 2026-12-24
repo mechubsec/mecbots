@@ -254,6 +254,14 @@ def test_catalog_refusal_of_unknown_line_is_not_validator():
     assert collect.classify_failure("fail", error, "", None) == "model"
 
 
+def test_long_refusal_is_classified_whole_and_shortened_only_in_the_report():
+    known = "set routing-instances CUST-A route-distinguisher 65000:100"
+    refusal = collect.first_error(CATALOG.format(line="`, `".join([known] * 10 + ["set made up path"])))
+    assert len(refusal) > 300 and collect.classify_failure("fail", refusal, "", "fail") == "model"  # the last line decides
+    text = report.build_report({"run": {"at": 0, "day": "d", "complete": True, "results": {"srx-nat": {**result("fail"), "error": refusal}}}}, 1, [])
+    assert max(len(line) for line in text.splitlines()) < 400
+
+
 def test_classification_order_and_classes():
     skill = "Use:\n  set security nat source pool <name> address <prefix>\n```\nset interfaces ge-0/0/0 unit 0 family inet address 192.0.2.1/24\n```\n"
     classify = collect.classify_failure

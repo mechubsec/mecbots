@@ -92,7 +92,7 @@ def first_error(message: str) -> str:
     """The first meaningful line of a commit-check error, without the netconf wrapper."""
     message = re.sub(r"^.*?\[OperationFailed\]", "", message, flags=re.S) if "[OperationFailed]" in message else message
     lines = [line.strip() for line in message.splitlines() if line.strip()]
-    return (lines[0] if lines else "unknown error")[:300]
+    return lines[0] if lines else "unknown error"
 
 
 def line_shape(line: str) -> list[tuple[str, bool]]:
