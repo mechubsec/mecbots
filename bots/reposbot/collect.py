@@ -233,8 +233,9 @@ def run_task(skill: str, task: str, root: Path | None, problem: str | None = Non
         result.update(status="error", failure_class="infrastructure", error=f"{type(exc).__name__}: {str(exc)[:150]}", seconds=0)
         return result
     tries = [run_attempt(skill_text, task) for _ in range(attempts)]
-    baseline = run_attempt(None, task)
     verdicts = [attempt for attempt in tries if attempt["status"] != "error"]
+    # no verdict with the skill means the model or the check is down: do not wait for the same failure again
+    baseline = run_attempt(None, task) if verdicts else {"status": "error", "error": "not run"}
     passed = [attempt for attempt in verdicts if attempt["status"] == "pass"]
     result.update(passes=len(passed), verdicts=len(verdicts), baseline={"status": baseline["status"], "error": baseline["error"]},
                   attempts=[{"status": attempt["status"], "error": attempt["error"], "lines": attempt["lines"]} for attempt in tries])
