@@ -24,6 +24,9 @@ def mcp_endpoint(server_name: str) -> tuple[str, dict]:
     return server["url"], {key: expand(value) for key, value in (server.get("headers") or {}).items()}
 
 
+ERROR_LIMIT = 4000  # callers classify on this text; they shorten it themselves for a report
+
+
 def mcp_call_tools(server_name: str, calls: list[tuple[str, dict]]) -> list:
     """Open one MCP session and return the parsed JSON text result of each (tool, arguments) call."""
     url, auth_headers = mcp_endpoint(server_name)
@@ -63,7 +66,7 @@ def mcp_call_tools(server_name: str, calls: list[tuple[str, dict]]) -> list:
             if "error" in reply or result.get("isError"):
                 # keep the server's message: it is the bug report
                 detail = reply.get("error", {}).get("message") or (result.get("content") or [{}])[0].get("text", "")
-                raise RuntimeError(f"{tool}: {str(detail)[:200]}")
+                raise RuntimeError(f"{tool}: {str(detail)[:ERROR_LIMIT]}")
             results.append(json.loads(result["content"][0]["text"]))
         return results
     finally:

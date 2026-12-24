@@ -13,6 +13,7 @@
 - **skillbot's review flags are prompts to read a diff, not verdicts.** Its screening has only been exercised
   on fixtures; do not install or skip anything because of a flag, or the lack of one.
 - **canarybot proves an image boots and lists its tools,** not that it works against a device.
-- **reposbot's failures can be the skill, the model or the task.** A red line needs a person to tell which.
+- **reposbot's failure classes are heuristics.** Only `skill` failures are the skills repo's to fix, and that class is
+  assigned by comparing keywords, so a wrong guess either way is possible; read the line before editing a skill.
 - **socbot needs an SSDF MCP server** with the tools it calls; there is no adapter for other log stores.
 - **Do not put a self-hosted CI runner on a repo that may go public.** A pull request can run code on it.

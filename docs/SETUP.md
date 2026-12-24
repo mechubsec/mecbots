@@ -79,7 +79,9 @@ default. Set them in a drop-in or the unit's `Environment=`.
 | `REPOSBOT_DEVICE` | `lab-vsrx` | reposbot | the one device name reposbot may address |
 | `REPOSBOT_MCP` | `junos` | reposbot | name of the Junos MCP server in the Hermes config |
 | `REPOSBOT_MODEL` | `LABBOTS_MODEL` | reposbot | model that writes the config |
-| `REPOSBOT_SKILLS_DIR` | `~/.hermes/skills/devops` | reposbot | where `<skill>/SKILL.md` lives |
+| `REPOSBOT_SKILLS_DIR` | `~/.hermes/skills/devops` | reposbot | where `<skill>/SKILL.md` lives (ignored when `REPOSBOT_SKILLS_REPO` is set) |
+| `REPOSBOT_SKILLS_REPO` | unset | reposbot | git URL of the skills repository; reposbot tests its default branch from a clone in `~/.cache/labbots/reposbot-skills` |
+| `REPOSBOT_ATTEMPTS` | `3` | reposbot | attempts per task with the skill (minimum 1); a task passes on a strict majority |
 | `SKILLBOT_HOSTS` | `hosta,hostb` | skillbot | hosts to inventory; the one running the job is read locally, the rest over SSH |
 | `SKILLBOT_SSH_KEY` | `id_ed25519_skillbot` | skillbot | file in `~/.ssh` whose forced command runs `collect.sh` |
 | `SKILLBOT_MODEL` | `LABBOTS_MODEL` | skillbot | model that reads each diff |
