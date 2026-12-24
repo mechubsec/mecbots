@@ -27,6 +27,18 @@ MCP_SERVER = os.environ.get("REPOSBOT_MCP", "junos")  # Junos MCP server name in
 ALLOWED_TOOLS = {"commit_check_config"}  # a check discards its own candidate
 STATE = Path.home() / ".local/state/labbots/reposbot.json"
 MODEL = os.environ.get("REPOSBOT_MODEL") or default_model()
+TEMPERATURE = 0.2  # three attempts at 0 would be near-identical
+
+
+def parse_attempts(value: str | None) -> int:
+    """Attempts per task from REPOSBOT_ATTEMPTS: default 3, never below 1; junk means the default."""
+    try:
+        return max(1, int(value)) if value is not None else 3
+    except ValueError:
+        return 3
+
+
+ATTEMPTS = parse_attempts(os.environ.get("REPOSBOT_ATTEMPTS"))  # a task passes on a strict majority of its attempts that gave a verdict
 MAX_LINE_CHECKS = 60  # extra single-line checks when a whole config fails with a bare syntax error
 SET_LINE = re.compile(r'^set [\w ./:\-"*,\[\]@]+$')
 # a commit check does not apply these, but the blast radius stays zero anyway
@@ -46,8 +58,9 @@ KNOWN_VALID_SHAPES = [
 # Device messages that blame the lab or the task text, not the skill or the model
 TASK_PATTERNS = [re.compile(r"Please install the Signature Database", re.I)]
 CLASS_PRIORITY = ("validator", "task", "skill", "model")  # one class per task: the first that any failed attempt earns
-SYSTEM_PROMPT = ("You write Juniper Junos configuration. Follow the skill below. Reply with ONLY Junos `set` commands, one per line: "
-                 "no prose, no comments, no code fences, no delete or deactivate.\n\n<skill>\n{skill}\n</skill>")
+SYSTEM_PROMPT = ("You write Juniper Junos configuration.{follow} Reply with ONLY Junos `set` commands, one per line: "
+                 "no prose, no comments, no code fences, no delete or deactivate.")
+SKILL_BLOCK = "\n\n<skill>\n{skill}\n</skill>"
 
 
 def assert_device(device: str | None) -> None:
@@ -130,11 +143,13 @@ def classify_task(tries: list[dict], skill_text: str, baseline_status: str | Non
     return min(failed, key=lambda pair: CLASS_PRIORITY.index(pair[0]))
 
 
-def ask_model(skill_text: str, task: str) -> str:
-    """The local model's reply to one skill + task."""
-    messages = [{"role": "system", "content": SYSTEM_PROMPT.format(skill=skill_text)},
-                {"role": "user", "content": f"{FACTS}\n\nTask: {task}"}]
-    return chat(messages, model=MODEL, timeout=1500, temperature=0)
+def ask_model(skill_text: str | None, task: str) -> str:
+    """The local model's reply to one task, with the skill's text, or without it (skill_text None: the baseline)."""
+    system = SYSTEM_PROMPT.format(follow="" if skill_text is None else " Follow the skill below.")
+    if skill_text is not None:
+        system += SKILL_BLOCK.format(skill=skill_text)
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": f"{FACTS}\n\nTask: {task}"}]
+    return chat(messages, model=MODEL, timeout=1500, temperature=TEMPERATURE)
 
 
 def commit_check(lines: list[str]) -> tuple[str, str]:
@@ -182,8 +197,31 @@ def prepare_skills() -> tuple[Path | None, str | None, bool, str | None]:
     return skills_src.skills_root(), commit, stale, None
 
 
-def run_task(skill: str, task: str, root: Path | None, problem: str | None = None) -> dict:
-    """One task's recorded result."""
+def run_attempt(skill_text: str | None, task: str) -> dict:
+    """One attempt: {status, error, lines[, config]}. status is pass, fail or error (no verdict)."""
+    attempt = {"status": "error", "error": "", "lines": 0}
+    try:
+        lines, rejected = extract_set_lines(ask_model(skill_text, task))
+        attempt["lines"] = len(lines)
+        if rejected:
+            attempt.update(status="fail", error=f"rejected output: {rejected[0]}")
+        elif not lines:
+            attempt.update(status="fail", error="model returned no set commands")
+        else:
+            attempt["status"], attempt["error"] = commit_check(lines)
+            if attempt["status"] == "fail":
+                if attempt["error"].startswith("syntax error"):  # Junos names no line, so find it
+                    culprit = find_syntax_error_line(lines, lone_line_is_syntax_error)
+                    attempt["error"] = f"syntax error at: {culprit[:120]}" if culprit else attempt["error"]
+                attempt["config"] = "\n".join(lines)[:4000]
+    except Exception as exc:
+        attempt.update(status="error", error=f"{type(exc).__name__}: {str(exc)[:150]}")
+    return attempt
+
+
+def run_task(skill: str, task: str, root: Path | None, problem: str | None = None, attempts: int = ATTEMPTS) -> dict:
+    """One task's recorded result: `attempts` tries with the skill plus one baseline without it. The task passes on a strict
+    majority of the tries that gave a verdict; with none it is an infrastructure error; otherwise it gets a failure_class."""
     started = time.time()
     result = {"skill_hash": "", "model": MODEL, "lines": 0}
     try:
@@ -191,21 +229,22 @@ def run_task(skill: str, task: str, root: Path | None, problem: str | None = Non
             raise RuntimeError(problem)
         skill_text = (root / skill / "SKILL.md").read_text()
         result["skill_hash"] = hashlib.sha256(skill_text.encode()).hexdigest()[:12]
-        lines, rejected = extract_set_lines(ask_model(skill_text, task))
-        result["lines"] = len(lines)
-        if rejected:
-            result.update(status="fail", error=f"rejected output: {rejected[0]}")
-        elif not lines:
-            result.update(status="fail", error="model returned no set commands")
-        else:
-            result["status"], result["error"] = commit_check(lines)
-            if result["status"] == "fail":
-                if result["error"].startswith("syntax error"):  # Junos names no line, so find it
-                    culprit = find_syntax_error_line(lines, lone_line_is_syntax_error)
-                    result["error"] = f"syntax error at: {culprit[:120]}" if culprit else result["error"]
-                result["config"] = "\n".join(lines)[:4000]
     except Exception as exc:
-        result.update(status="error", error=f"{type(exc).__name__}: {str(exc)[:150]}")
+        result.update(status="error", failure_class="infrastructure", error=f"{type(exc).__name__}: {str(exc)[:150]}", seconds=0)
+        return result
+    tries = [run_attempt(skill_text, task) for _ in range(attempts)]
+    baseline = run_attempt(None, task)
+    verdicts = [attempt for attempt in tries if attempt["status"] != "error"]
+    passed = [attempt for attempt in verdicts if attempt["status"] == "pass"]
+    result.update(passes=len(passed), verdicts=len(verdicts), baseline={"status": baseline["status"], "error": baseline["error"]},
+                  attempts=[{"status": attempt["status"], "error": attempt["error"], "lines": attempt["lines"]} for attempt in tries])
+    if not verdicts:
+        result.update(status="error", failure_class="infrastructure", error=tries[0]["error"])
+    elif len(passed) * 2 > len(verdicts):
+        result.update(status="pass", lines=passed[0]["lines"], error="")
+    else:
+        failure_class, worst = classify_task(tries, skill_text, baseline["status"])
+        result.update(status="fail", failure_class=failure_class, error=worst["error"], lines=worst["lines"], config=worst.get("config", ""))
     result["seconds"] = round(time.time() - started)
     return result
 

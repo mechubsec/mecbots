@@ -276,3 +276,89 @@ def test_classify_task_prefers_the_actionable_class():
              {"status": "fail", "error": "syntax error at: set a 1"}]
     assert collect.classify_task(tries, "set a <n>", None) == ("skill", tries[2])
     assert collect.classify_task(tries[:1], "set a <n>", None) == ("model", tries[0])
+
+
+def fake_task_run(monkeypatch, tmp_path, outcomes, skill="set security nat source pool <name> address <prefix>\n"):
+    """run_task with scripted attempts: outcomes is a list of commit_check results, consumed in call order (skill attempts, then baseline)."""
+    (tmp_path / "srx-nat").mkdir()
+    (tmp_path / "srx-nat" / "SKILL.md").write_text(skill)
+    asked = []
+    monkeypatch.setattr(collect, "ask_model", lambda skill_text, task: asked.append(skill_text) or "set a b")
+    queue = iter(outcomes)
+    monkeypatch.setattr(collect, "commit_check", lambda lines: next(queue))
+    return asked
+
+
+def test_majority_passes_and_baseline_is_asked_without_the_skill(monkeypatch, tmp_path):
+    asked = fake_task_run(monkeypatch, tmp_path, [("pass", ""), ("fail", "x"), ("pass", ""), ("fail", "y")])
+    task_result = collect.run_task("srx-nat", "t", tmp_path, attempts=3)
+    assert task_result["status"] == "pass" and (task_result["passes"], task_result["verdicts"]) == (2, 3)
+    assert task_result["baseline"]["status"] == "fail" and "failure_class" not in task_result
+    assert len(asked) == 4 and asked[:3] == [asked[0]] * 3 and asked[3] is None
+
+
+def test_minority_fails_with_class_and_baseline_pass_blames_skill(monkeypatch, tmp_path):
+    fake_task_run(monkeypatch, tmp_path, [("fail", "Missing mandatory statement"), ("pass", ""), ("fail", "Missing mandatory statement"), ("pass", "")])
+    task_result = collect.run_task("srx-nat", "t", tmp_path, attempts=3)
+    assert task_result["status"] == "fail" and task_result["failure_class"] == "skill"
+    assert task_result["error"] == "Missing mandatory statement" and task_result["passes"] == 1
+
+
+def test_errors_are_not_failed_attempts(monkeypatch, tmp_path):
+    fake_task_run(monkeypatch, tmp_path, [("pass", ""), ("error", "down"), ("error", "down"), ("error", "down")])
+    task_result = collect.run_task("srx-nat", "t", tmp_path, attempts=3)
+    assert task_result["status"] == "pass" and (task_result["passes"], task_result["verdicts"]) == (1, 1)
+    (tmp_path / "srx-nat" / "SKILL.md").write_text("x")
+    queue = iter([("error", "down")] * 4)
+    monkeypatch.setattr(collect, "commit_check", lambda lines: next(queue))
+    task_result = collect.run_task("srx-nat", "t", tmp_path, attempts=3)
+    assert task_result["status"] == "error" and task_result["failure_class"] == "infrastructure"
+
+
+def test_attempts_env_default_and_minimum():
+    assert collect.parse_attempts(None) == 3 and collect.parse_attempts("5") == 5
+    assert collect.parse_attempts("0") == 1 and collect.parse_attempts("-2") == 1 and collect.parse_attempts("many") == 3
+
+
+def test_ask_model_uses_temperature_and_baseline_has_no_skill_block(monkeypatch):
+    seen = []
+    monkeypatch.setattr(collect, "chat", lambda messages, **kwargs: seen.append((messages, kwargs)) or "set a b")
+    collect.ask_model("SKILLBODY", "task")
+    collect.ask_model(None, "task")
+    assert seen[0][1]["temperature"] == 0.2 and "SKILLBODY" in seen[0][0][0]["content"]
+    assert "<skill>" not in seen[1][0][0]["content"] and "ONLY Junos `set` commands" in seen[1][0][0]["content"]
+
+
+def attempted(status, passes, verdicts, klass=None, error="boom", baseline="fail", **more) -> dict:
+    """A result recorded with the multi-attempt fields."""
+    return {**result(status), "passes": passes, "verdicts": verdicts, "error": error, "baseline": {"status": baseline, "error": ""},
+            **({"failure_class": klass} if klass else {}), **more}
+
+
+def test_report_leads_with_skill_failures_and_groups_the_rest():
+    now = 1_800_000_000.0
+    results = {"srx-nat": attempted("fail", 1, 3, "skill", "syntax error at: set a @everyone", "pass"),
+               "srx-ips": attempted("fail", 0, 3, "model"), "srx-policy": attempted("fail", 0, 3, "validator"),
+               "srx-advpn": attempted("pass", 3, 3), "srx-mpls-in-flow": attempted("error", 0, 0, "infrastructure", "skills repo unavailable")}
+    run = {"at": now, "complete": True, "planned": list(results), "results": results, "skills_commit": "abc123456789"}
+    text = report.build_report({"run": run, "previous": {"results": {}}}, now, [])
+    lines = text.splitlines()
+    assert lines[1].startswith("🛠 1 skill failure") and text.index("skill (1)") < text.index("model (1)")
+    assert "validator (1)" in text and "infrastructure (1)" in text
+    assert "srx-nat 1/3" in text and "baseline pass" in text and "srx-advpn 3/3" in text
+    assert "@\u200beveryone" in text and "@everyone" not in text
+
+
+def test_old_state_without_new_fields_still_reports():
+    now = 1_800_000_000.0
+    old = {"run": {"at": now - 86400, "complete": True, "planned": ["srx-nat", "srx-ips"],
+                   "results": {"srx-nat": result("pass"), "srx-ips": result("fail")}}}
+    state = {"run": {"at": now, "complete": True, "planned": ["srx-nat", "srx-ips"], "results": {"srx-nat": result("fail"), "srx-ips": result("fail")}},
+             "previous": old["run"]}
+    text = report.build_report(state, now, ["srx-nat", "srx-ips"])
+    assert "🔴 newly failing: srx-nat" in text and "srx-ips" in text and "skill failure" not in text
+    # tonight's run is new-format, last night's is old
+    new = {"at": now, "complete": True, "planned": ["srx-nat", "srx-ips"],
+           "results": {"srx-nat": attempted("pass", 3, 3), "srx-ips": attempted("pass", 2, 3)}, "skills_commit": "abc123456789"}
+    text = report.build_report({"run": new, "previous": old["run"]}, now, [])
+    assert "🟢 newly passing: srx-ips" in text and "newly passing: srx-nat" not in text

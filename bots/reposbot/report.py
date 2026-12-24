@@ -13,6 +13,25 @@ import skills_src  # noqa: E402
 STATE = Path.home() / ".local/state/labbots/reposbot.json"
 STALE_SECONDS = 20 * 3600
 ICONS = {"pass": "🟢", "fail": "🔴", "error": "❓"}
+FAILURE_CLASSES = ("skill", "validator", "task", "model", "infrastructure", "unclassified")  # unclassified: a run from before classes existed
+
+
+def escape(text: str) -> str:
+    """Defuse @mentions: set lines and device messages may hold @."""
+    return str(text).replace("@", "@" + chr(0x200b))
+
+
+def score(result: dict) -> str:
+    """' 3/3' (passes of attempts that gave a verdict), '' for a result recorded before attempts existed."""
+    if "passes" not in result:
+        return ""
+    errors = sum(1 for attempt in result.get("attempts", []) if attempt["status"] == "error")
+    return f" {result['passes']}/{result['verdicts']}" + (f" (+{errors} no verdict)" if errors else "")
+
+
+def baseline_note(result: dict) -> str:
+    """', baseline pass|fail|error': the same task without the skill."""
+    return f", baseline {result['baseline']['status']}" if result.get("baseline") else ""
 
 
 def changes(current: dict, previous: dict) -> tuple[list[str], list[str]]:
@@ -33,17 +52,26 @@ def build_report(state: dict, now: float, all_skills: list[str]) -> str:
     previous = state.get("previous", {}).get("results", {})
     counts = {status: sum(1 for result in results.values() if result["status"] == status) for status in ICONS}
     models = sorted({result["model"] for result in results.values()})
-    source = f", skills {run['skills_commit']}{' (stale: fetch failed)' if run.get('skills_stale') else ''}" if run.get("skills_commit") else ""
+    source = f", skills {escape(run['skills_commit'])}{' (stale: fetch failed)' if run.get('skills_stale') else ''}" if run.get("skills_commit") else ""
     lines = [f"**reposbot** ({datetime.fromtimestamp(run['at']):%d %b %H:%M}, {', '.join(models)}{source}, commit check)",
              f"🟢 {counts['pass']} pass · 🔴 {counts['fail']} fail · ❓ {counts['error']} could not run"]
     planned = run.get("planned", list(results))
     if not run.get("complete"):
         lines.insert(1, f"⚠️ collect did not finish ({len(results)} of {len(planned)} tasks)")
+    classified = any("failure_class" in result for result in results.values())
+    skill_failures = sum(1 for result in results.values() if result.get("failure_class") == "skill")
+    if classified:
+        lines.insert(1, f"🛠 {skill_failures} skill failure{'s' * (skill_failures != 1)}: the only ones the skills repo must fix")
     for skill, result in sorted(results.items()):
         if result["status"] == "pass":
-            lines.append(f"🟢 {skill} ({result['lines']} lines)")
-            continue
-        lines.append(f"{ICONS[result['status']]} {skill}: {result['error'].replace('@', '@' + chr(0x200b))}")  # set lines may hold @
+            lines.append(f"🟢 {skill}{score(result)} ({result['lines']} lines){baseline_note(result)}")
+    for failure_class in FAILURE_CLASSES:
+        failed = [(skill, result) for skill, result in sorted(results.items())
+                  if result["status"] != "pass" and result.get("failure_class", "unclassified") == failure_class]
+        if failed:
+            lines.append(f"**{failure_class} ({len(failed)})**")
+        for skill, result in failed:
+            lines.append(f"{ICONS[result['status']]} {skill}{score(result)}: {escape(result['error'])}{baseline_note(result)}")
     failing, passing = changes(results, previous)
     if not previous:
         lines.append("📚 first night: no earlier results to compare")
