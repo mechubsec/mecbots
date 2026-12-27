@@ -1,8 +1,10 @@
 <!-- brand:header:start -->
+<p align="center"><img src="docs/assets/mechub-mark.svg" width="64" alt="mechub mark"></p>
+
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/mechub-mark.svg">
-    <img src="docs/assets/mechub-mark-light.svg" width="72" alt="mechub mark">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/core-axiom.svg">
+    <img src="docs/assets/core-axiom-light.svg" width="604" alt="Core axiom: Deterministic decides. The model explains. A human approves.">
   </picture>
 </p>
 
@@ -13,11 +15,11 @@
   </picture>
 </h1>
 
-<p align="center"><em>a mechub project — sovereign network-security automation</em></p>
+<p align="center">a mechub project — sovereign network-security automation</p>
 
 <p align="center"><img src="docs/assets/icons/mecbots.png" width="96" alt="mecbots mascot"></p>
 
-<p align="center"><img alt="license" src="https://img.shields.io/badge/license-MIT-262B38"></p>
+<p align="center"><img alt="license" src="https://img.shields.io/badge/license-MIT-393834"></p>
 <!-- brand:header:end -->
 
 ## What this is
