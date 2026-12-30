@@ -33,7 +33,7 @@ Show every command before you run it.
    If anything looks wrong, stop and tell the user.
 
 4. **Ask the user** (one question at a time is fine):
-   - which bots to run (`hellobot` is the smallest; see the table in the README);
+   - which bots to run (`hellobot` is the smallest; see [the list](../docs/REFERENCE.md#example-bots));
    - which model server and model (default `qwen4:35b-a3b`; see [SETUP](../docs/SETUP.md) for sizes);
    - which Discord target (`LABBOTS_TARGET`, e.g. `discord:#general`).
 
