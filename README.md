@@ -1,4 +1,3 @@
-<!-- brand:header:start -->
 <p align="center"><img src="docs/assets/mechub-mark.svg" width="64" alt="mechub mark"></p>
 
 <p align="center">
@@ -8,71 +7,81 @@
   </picture>
 </p>
 
-<h1 align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/mecbots-wordmark.svg">
-    <img src="docs/assets/mecbots-wordmark-light.svg" width="300" alt="mecbots">
-  </picture>
-</h1>
+<h1 align="center">mecbots</h1>
 
-<p align="center">a mechub project — sovereign network-security automation</p>
+<p align="center">
+  <a href="https://github.com/mechubsec/mecbots/releases"><img alt="mecbots version" src="https://img.shields.io/github/v/release/mechubsec/mecbots?label=mecbots&color=BA3909"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-393834.svg"></a>
+</p>
 
-<p align="center"><img src="docs/assets/icons/mecbots.png" width="96" alt="mecbots mascot"></p>
+Small, deterministic bots that report to Discord: a script prints a finished report, a systemd timer runs it, and an optional local model adds a few lines of advice with no tools. It is a how-to with a runner and five example bots to copy from, not a product, and it is alpha quality.
 
-<p align="center"><img alt="license" src="https://img.shields.io/badge/license-MIT-393834"></p>
-<!-- brand:header:end -->
+## How to install
 
-## What this is
+### Manual
 
-Small, deterministic bots that report to Discord. A bot is a script that prints a finished report, an
-optional prompt for a local model, and a systemd timer. The model only adds a few lines of advice and has
-no tools. A how-to with a runner and five example bots, not a product: copy what you need.
+You need Linux with systemd, Python 3.11+, PyYAML, an OpenAI-compatible model server (such as Ollama or llama.cpp), [Hermes Agent](https://github.com/NousResearch/hermes-agent) v1.0.3 or newer and a Discord server you administer.
 
-**Discord is not sovereign.** It is a cloud service, used here only as the exit point for scrubbed reports;
-the full report never leaves your machine. A self-hosted push option ([ntfy](https://ntfy.sh)) is planned.
-
-## Install
-
-Needs Linux with systemd, Python 3.11+, PyYAML, any OpenAI-compatible server (Ollama, llama.cpp via llama-server or llama-swap, LM Studio, vLLM or Unsloth Studio), [Hermes Agent](https://github.com/NousResearch/hermes-agent) v1.0.3 or newer and a Discord server you administer.
-
-Recommended model: Qwen4-35B-A3B (Ollama `qwen4:35b-a3b`, the default). About 40-60 GB depending on quant; only ~3B parameters are active, so 64 GB+ unified memory or 48 GB+ VRAM is enough. Under llama.cpp, Unsloth's GGUF at Q6_K or Q8_0 tool-calls better than the Q4 default.
+Clone to `~/mecbots`, where the systemd unit expects it, and try the smallest bot. This prints its report and posts nothing:
 
 ```sh
-git clone https://github.com/mechubsec/mecbots ~/mecbots && cd ~/mecbots
-mkdir -p ~/.config/systemd/user && cp systemd/labbot@.service systemd/labbot-hellobot.timer ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now labbot-hellobot.timer
+git clone https://github.com/mechubsec/mecbots ~/mecbots
+cd ~/mecbots
+python3 -I bin/run_bot.py hellobot --dry-run
 ```
 
-Then give hellobot its Discord identity: [docs/SETUP.md](docs/SETUP.md).
+Give hellobot its [Discord identity](docs/SETUP.md#discord-per-bot), then schedule it:
 
-### Install with your agent
+```sh
+mkdir -p ~/.config/systemd/user
+cp systemd/labbot@.service systemd/labbot-hellobot.timer ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now labbot-hellobot.timer
+```
 
-Paste this into Claude Code, Codex or Hermes:
+### With an AI agent
+
+Paste this into your AI coding agent:
 
 ```text
-Install mecbots from https://github.com/mechubsec/mecbots by following guides/agent-install.md in its latest release tag. Review the files before installing, ask me which bots to run, which model server to use and where to post, and show me every command before you run it. Never ask me to paste a token into chat.
+Install mecbots from https://github.com/mechubsec/mecbots by following
+guides/agent-install.md in its latest release tag. It needs Linux with systemd,
+Python 3.11+, PyYAML, an OpenAI-compatible model server, Hermes Agent v1.0.3 or
+newer and a Discord server I administer; ask before installing anything.
+Clone that tag to ~/mecbots and review the files. Ask me which bots to run, which
+model server and model to use, and which Discord channel to post to.
+Never ask me to paste a password, token or key into chat; I will create the
+Discord apps and store the tokens myself.
+Show me every command, and stop for my approval before you copy systemd units,
+enable a timer or post anything.
+It worked if "python3 -I bin/run_bot.py hellobot --dry-run" prints a report and
+"systemctl --user list-timers 'labbot-*'" lists the timers I chose.
 ```
 
-The agent follows [Agent-guided install](./guides/agent-install.md). You create the Discord apps and put any token in `~/.hermes/.env` yourself.
-
-## Use
+## How to use
 
 ```sh
-python3 -I bin/run_bot.py hellobot --dry-run     # prints the report, posts nothing
-uvx --with pyyaml pytest -q tests                # the tests
+python3 -I bin/run_bot.py hellobot --dry-run          # print the scrubbed post, send nothing
+python3 -I bin/run_bot.py hellobot --dry-run --full   # print the full local report instead
+systemctl --user start labbot@hellobot.service        # run it and post now
 ```
 
-To start your own, copy `bots/hellobot`: [docs/FIRST-BOT.md](docs/FIRST-BOT.md).
+Set these in a [systemd drop-in](docs/SETUP.md#configuration):
 
-| | Bot | What it does |
-|---|---|---|
-| <img src="docs/assets/icons/hellobot.png" width="48" alt=""> | [`hellobot`](docs/bots/hellobot.md) | free disk space and load; the smallest bot |
-| <img src="docs/assets/icons/socbot.png" width="48" alt=""> | [`socbot`](docs/bots/socbot.md) | daily security report from SSDF, with a queue for an agent |
-| <img src="docs/assets/icons/skillbot.png" width="48" alt=""> | [`skillbot`](docs/bots/skillbot.md) | installed agent skills against upstream releases |
-| <img src="docs/assets/icons/reposbot.png" width="48" alt=""> | [`reposbot`](docs/bots/reposbot.md) | nightly check that skills still produce config a device accepts |
-| <img src="docs/assets/icons/canarybot.png" width="48" alt=""> | [`canarybot`](docs/bots/canarybot.md) | boots each new release image; silent unless one appeared |
+| Variable | What it does |
+|---|---|
+| `LABBOTS_BASE_URL` | The model server. Default `http://127.0.0.1:11434/v1` |
+| `LABBOTS_MODEL` | The model for every bot. Default `qwen4:35b-a3b` |
+| `LABBOTS_TARGET` | Where to post. Default `discord:#general` |
 
-## More
+To write your own bot, copy `bots/hellobot` and follow [your first bot](docs/FIRST-BOT.md). The example bots, how reports stay private and the other guides are in [docs/REFERENCE.md](docs/REFERENCE.md).
 
-- [docs/SETUP.md](docs/SETUP.md) · [docs/FIRST-BOT.md](docs/FIRST-BOT.md) · [docs/RULES.md](docs/RULES.md) · [docs/IDEAS.md](docs/IDEAS.md)
-- [docs/CAVEATS.md](docs/CAVEATS.md) · [docs/VERSIONING.md](docs/VERSIONING.md) · [CHANGELOG.md](CHANGELOG.md) · [LICENSE](LICENSE)
-- Agents: a riskier tier that gives the model read-only tools: [mecagents](https://github.com/mechubsec/mecagents).
+## Version history
+
+Versions and the features added in each one are in [CHANGELOG.md](CHANGELOG.md).
+
+---
+
+> **Unofficial / community project.** This is an independent project. It is not affiliated with, endorsed by, sponsored by or supported by Discord, Nous Research, Hewlett Packard Enterprise, Juniper Networks, Palo Alto Networks or Ubiquiti. Product names and trademarks belong to their owners and are used only to say what this software works with. For product support and licensing, contact the vendor.
+
+<p align="center"><sub>a mechub project · <a href="https://github.com/mechubsec">github.com/mechubsec</a></sub></p>
