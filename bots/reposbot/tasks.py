@@ -13,7 +13,7 @@ Use the global policy form, never zone-pair policies. Use only names, addresses 
 
 TASKS = {
     "srx-nat": "Configure source NAT for trust to untrust: pool sbot-pool "
-               "192.0.2.200/32 to 192.0.2.203/32 with proxy ARP on ge-0/0/0.0 for it, and rule sbot-snat in the existing rule-set trust-to-untrust, placed before rule src-nat, matching source 198.51.100.0/25 into the pool. "
+               "192.0.2.200/32 to 192.0.2.203/32 with proxy ARP on ge-0/0/0.0 for it, and a new rule-set sbot-snat from interface ge-0/0/1.0 to zone untrust (interface context, so it takes precedence over the existing zone-based rule-set trust-to-untrust) with a rule matching source 198.51.100.0/25 into the pool. "
                "Also destination NAT: rule-set sbot-dnat from zone untrust, pool sbot-web 198.51.100.50/32 port 443, "
                "rule matching destination 192.0.2.10/32 port 8443 into that pool. "
                "Add global address sbot-web 198.51.100.50/32 and a global policy sbot-web-in permitting junos-https from untrust to trust to it.",
