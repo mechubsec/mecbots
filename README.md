@@ -76,6 +76,10 @@ Set these in a [systemd drop-in](docs/SETUP.md#configuration):
 
 To write your own bot, copy `bots/hellobot` and follow [your first bot](docs/FIRST-BOT.md). The example bots, how reports stay private and the other guides are in [docs/REFERENCE.md](docs/REFERENCE.md).
 
+## Security
+
+Report vulnerabilities [privately](https://github.com/mechubsec/mecbots/security/advisories/new), not in a public issue; see the [security policy](https://github.com/mechubsec/.github/blob/main/SECURITY.md).
+
 ## Version history
 
 Versions and the features added in each one are in [CHANGELOG.md](CHANGELOG.md).
