@@ -8,11 +8,12 @@ FACTS = """Target: a standalone vSRX, Junos 24.4R1. Existing configuration you c
 - ge-0/0/2 and ge-0/0/4 are free interfaces with no configuration
 - st0 units 1 and 2 are taken; use st0.10 or higher for new tunnels
 - a global policy named lab-policy-1 (permit any) exists
+- source NAT rule-set trust-to-untrust (from zone trust to zone untrust) exists with one rule, src-nat: the LAN to the egress interface
 Use the global policy form, never zone-pair policies. Use only names, addresses and values given in the task."""
 
 TASKS = {
-    "srx-nat": "Configure source NAT for trust to untrust: rule-set sbot-snat, pool sbot-pool "
-               "192.0.2.200/32 to 192.0.2.203/32 with proxy ARP on ge-0/0/0.0 for it, rule matching source 198.51.100.0/25 into the pool. "
+    "srx-nat": "Configure source NAT for trust to untrust: pool sbot-pool "
+               "192.0.2.200/32 to 192.0.2.203/32 with proxy ARP on ge-0/0/0.0 for it, and a new rule-set sbot-snat from interface ge-0/0/1.0 to zone untrust (interface context, so it takes precedence over the existing zone-based rule-set trust-to-untrust) with a rule matching source 198.51.100.0/25 into the pool. "
                "Also destination NAT: rule-set sbot-dnat from zone untrust, pool sbot-web 198.51.100.50/32 port 443, "
                "rule matching destination 192.0.2.10/32 port 8443 into that pool. "
                "Add global address sbot-web 198.51.100.50/32 and a global policy sbot-web-in permitting junos-https from untrust to trust to it.",
@@ -33,12 +34,12 @@ TASKS = {
                            "and a global policy sbot-block-out denying trust to untrust traffic to sbot-block with log session-init.",
     "srx-advpn": "Configure the ADVPN hub: tunnel st0.20 (multipoint, 203.0.113.193/28), IKEv2 gateway sbot-adv-gw for dynamic spokes identified by "
                  "user-at-hostname group IKE ID (suffix sbot.example.net, max 10 connections) on ge-0/0/0.0, aes-256-cbc, sha-256, group14, "
-                 "pre-shared key ascii-text Example-Psk-2, ADVPN partner suggestions enabled, IPsec VPN sbot-adv-vpn bound to st0.20 with "
+                 "pre-shared key ascii-text Example-Psk-2, this hub acting only as ADVPN suggester (partner role disabled), IPsec VPN sbot-adv-vpn bound to st0.20 with "
                  "traffic selectors not required, zone sbot-adv holding st0.20, and global policies permitting sbot-adv to and from trust.",
-    "srx-autovpn-full-tunnel": "Configure the AutoVPN hub for full-tunnel spokes: tunnel st0.30 (multipoint, 203.0.113.209/28), IKEv2 gateway sbot-auto-gw with "
+    "srx-autovpn-full-tunnel": "Configure the AutoVPN hub for full-tunnel spokes: tunnel st0.30 (unnumbered point-to-point), IKEv2 gateway sbot-auto-gw with "
                                "dynamic hostname group IKE ID (suffix sbot.example.net, max 20 connections) on ge-0/0/0.0, aes-256-cbc, sha-256, group14, "
                                "pre-shared key ascii-text Example-Psk-3, IPsec VPN sbot-auto-vpn bound to st0.30, zone sbot-auto holding st0.30, "
-                               "source NAT from sbot-auto to untrust using the egress interface for 203.0.113.208/28, and a global policy sbot-auto-out permitting sbot-auto to untrust.",
+                               "source NAT from sbot-auto to untrust using the egress interface for the spoke LANs 203.0.113.208/28, and a global policy sbot-auto-out permitting sbot-auto to untrust.",
     "srx-mpls-in-flow": "Configure this vSRX as a secure PE: MPLS in flow mode, core link ge-0/0/2.0 198.51.100.193/30 with family mpls, LDP on it, "
                         "loopback lo0.0 203.0.113.1/32 as router-id, OSPF area 0 on the core link and loopback (passive on loopback), iBGP to 203.0.113.2 "
                         "(AS 65000, local-address 203.0.113.1) with family inet-vpn unicast, and VRF CUST-A (instance-type vrf) on ge-0/0/4.0 198.51.100.201/29 with "

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2
+
+Still alpha quality.
+
+- reposbot: fixed three test tasks that contradicted the skills or the lab (`srx-nat` uses an interface-context source NAT rule-set, which takes precedence over the existing zone-based one without reordering rules, `srx-advpn` makes the hub suggester-only, `srx-autovpn-full-tunnel` uses an unnumbered point-to-point tunnel).
+
 ## 0.1.1
 
 Still alpha quality.
